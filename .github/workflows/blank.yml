@@ -1,0 +1,28 @@
+name: Build DLL
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+    
+    - name: Compile DLL
+      run: |
+        cl /LD /EHsc /O2 dllmain.cpp /link /OUT:CS2Hack.dll user32.lib kernel32.lib gdi32.lib
+      working-directory: ${{ github.workspace }}
+    
+    - name: Upload DLL
+      uses: actions/upload-artifact@v4
+      with:
+        name: CS2Hack
+        path: CS2Hack.dll
