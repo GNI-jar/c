@@ -122,47 +122,32 @@ void RunAimbot() {
 
     // Читаем локального игрока
     uintptr_t localPlayer = ReadMemory<uintptr_t>(clientBase + OFFSET_LOCAL_PLAYER);
-    if (!localPlayer) return;
+    if (!localPlayer) {
+        std::cout << "[!] localPlayer = 0" << std::endl;
+        return;
+    }
 
-    // Проверяем жив ли
-    int localLife = ReadMemory<int>(localPlayer + OFFSET_LIFE_STATE);
-    if (localLife != 0) return;
-
-    // Позиция глаз
-    Vector3 localPos = ReadVector3(localPlayer + OFFSET_ORIGIN);
-    Vector3 viewOffset = ReadVector3(localPlayer + OFFSET_VIEW_OFFSET);
-    Vector3 localEyePos = localPos + viewOffset;
-
-    // Текущие углы и команда
-    Vector3 currentAngles = ReadVector3(clientBase + OFFSET_VIEW_ANGLES);
     int localTeam = ReadMemory<int>(localPlayer + OFFSET_TEAM);
+    std::cout << "[+] localTeam = " << localTeam << std::endl;
 
-    // Поиск цели
-    uintptr_t bestTarget = 0;
-    float bestFov = 999.0f;
-
+    // Проходим по всем игрокам
     for (int i = 0; i < MAX_PLAYERS; i++) {
         uintptr_t entity = ReadMemory<uintptr_t>(clientBase + OFFSET_ENTITY_LIST + i * 0x10);
-        if (!entity || entity == localPlayer) continue;
-
-        int lifeState = ReadMemory<int>(entity + OFFSET_LIFE_STATE);
-        if (lifeState != 0) continue;
+        if (!entity) continue;
 
         int entityTeam = ReadMemory<int>(entity + OFFSET_TEAM);
-        if (entityTeam == localTeam) continue;
+        if (entityTeam == localTeam) continue; // пропускаем союзников
 
-        Vector3 headPos = GetHeadPos(entity);
-        Vector3 aimAngles = CalcAngles(localEyePos, headPos);
+        int lifeState = ReadMemory<int>(entity + OFFSET_LIFE_STATE);
+        if (lifeState != 0) continue; // пропускаем мертвых
 
-        float deltaX = aimAngles.x - currentAngles.x;
-        float deltaY = aimAngles.y - currentAngles.y;
-        float fov = sqrt(deltaX * deltaX + deltaY * deltaY);
-
-        if (fov < bestFov) {
-            bestFov = fov;
-            bestTarget = entity;
-        }
+        // Если дошли сюда — нашли живого врага!
+        std::cout << "[+] Найден враг! Slot " << i << ", Team = " << entityTeam << std::endl;
+        
+        Vector3 pos = ReadVector3(entity + OFFSET_ORIGIN);
+        std::cout << "    Позиция: X=" << pos.x << " Y=" << pos.y << " Z=" << pos.z << std::endl;
     }
+}
 
     // Наведение
     if (bestTarget) {
