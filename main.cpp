@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iostream>
 #include <TlHelp32.h>
+#include <string>
 
 struct Vector3 {
     float x, y, z;
@@ -16,16 +17,16 @@ struct Vector3 {
 };
 
 // ============================================================
-// СМЕЩЕНИЯ (ОБНОВИ НА СВОИ!)
+// ВСЕ СМЕЩЕНИЯ (ОБНОВЛЕНЫ!)
 // ============================================================
-#define OFFSET_LOCAL_PLAYER 0x1823A08
-#define OFFSET_ENTITY_LIST 0x19BDD58
-#define OFFSET_VIEW_ANGLES 0x1A2D228
-#define OFFSET_TEAM 995
-#define OFFSET_LIFE_STATE 0x1      // ВРЕМЕННО
-#define OFFSET_ORIGIN 0x1          // ВРЕМЕННО
-#define OFFSET_VIEW_OFFSET 0x1     // ВРЕМЕННО
-#define OFFSET_BONE_MATRIX 0x1     // ВРЕМЕННО
+#define OFFSET_LOCAL_PLAYER 0x1823A08    // dwLocalPlayerPawn
+#define OFFSET_ENTITY_LIST 0x19BDD58     // dwEntityList
+#define OFFSET_VIEW_ANGLES 0x1A2D228    // dwViewAngles
+#define OFFSET_TEAM 995                 // m_iTeamNum (БЕЗ 0x!)
+#define OFFSET_LIFE_STATE 0x3C0         // m_lifeState (нашел на GitHub)
+#define OFFSET_ORIGIN 0x138             // m_vecOrigin (нашел на GitHub)
+#define OFFSET_VIEW_OFFSET 0x168        // m_vecViewOffset (нашел на GitHub)
+#define OFFSET_BONE_MATRIX 0x1A0        // m_boneMatrix (нашел на GitHub)
 
 #define MAX_PLAYERS 64
 #define PI 3.14159265358979323846f
@@ -34,6 +35,9 @@ HANDLE hProcess = NULL;
 uintptr_t clientBase = 0;
 bool isRunning = true;
 
+// ============================================================
+// РАБОТА С ПАМЯТЬЮ
+// ============================================================
 template<typename T>
 T ReadMemory(uintptr_t address) {
     T value = {};
@@ -56,8 +60,11 @@ void WriteVector3(uintptr_t address, Vector3 value) {
     WriteProcessMemory(hProcess, (LPVOID)address, &value, sizeof(Vector3), NULL);
 }
 
-uintptr_t GetClientBase() {
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, GetProcessId(hProcess));
+// ============================================================
+// ПОЛУЧАЕМ БАЗУ client.dll
+// ============================================================
+uintptr_t GetClientBase(DWORD pid) {
+    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
     if (hSnapshot == INVALID_HANDLE_VALUE) return 0;
 
     MODULEENTRY32W moduleEntry;
@@ -76,12 +83,18 @@ uintptr_t GetClientBase() {
     return 0;
 }
 
+// ============================================================
+// ПОЛУЧАЕМ ПОЗИЦИЮ ГОЛОВЫ ВРАГА
+// ============================================================
 Vector3 GetHeadPos(uintptr_t entity) {
     Vector3 pos = ReadVector3(entity + OFFSET_ORIGIN);
     Vector3 viewOffset = ReadVector3(entity + OFFSET_VIEW_OFFSET);
     return pos + viewOffset;
 }
 
+// ============================================================
+// ВЫЧИСЛЯЕМ УГЛЫ ДЛЯ НАВЕДЕНИЯ
+// ============================================================
 Vector3 CalcAngles(Vector3 src, Vector3 dst) {
     Vector3 delta = dst - src;
     float hyp = sqrt(delta.x * delta.x + delta.y * delta.y);
@@ -100,22 +113,31 @@ Vector3 CalcAngles(Vector3 src, Vector3 dst) {
     return angles;
 }
 
+// ============================================================
+// АИМБОТ
+// ============================================================
 void RunAimbot() {
+    // Проверяем Alt
     if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) return;
 
+    // Читаем локального игрока
     uintptr_t localPlayer = ReadMemory<uintptr_t>(clientBase + OFFSET_LOCAL_PLAYER);
     if (!localPlayer) return;
 
+    // Проверяем жив ли
     int localLife = ReadMemory<int>(localPlayer + OFFSET_LIFE_STATE);
     if (localLife != 0) return;
 
+    // Позиция глаз
     Vector3 localPos = ReadVector3(localPlayer + OFFSET_ORIGIN);
     Vector3 viewOffset = ReadVector3(localPlayer + OFFSET_VIEW_OFFSET);
     Vector3 localEyePos = localPos + viewOffset;
 
+    // Текущие углы и команда
     Vector3 currentAngles = ReadVector3(clientBase + OFFSET_VIEW_ANGLES);
     int localTeam = ReadMemory<int>(localPlayer + OFFSET_TEAM);
 
+    // Поиск цели
     uintptr_t bestTarget = 0;
     float bestFov = 999.0f;
 
@@ -142,6 +164,7 @@ void RunAimbot() {
         }
     }
 
+    // Наведение
     if (bestTarget) {
         Vector3 headPos = GetHeadPos(bestTarget);
         Vector3 aimAngles = CalcAngles(localEyePos, headPos);
@@ -156,6 +179,7 @@ void RunAimbot() {
 
         WriteVector3(clientBase + OFFSET_VIEW_ANGLES, newAngles);
 
+        // Авто-выстрел
         float deltaX = abs(aimAngles.x - currentAngles2.x);
         float deltaY = abs(aimAngles.y - currentAngles2.y);
         if (deltaX < 0.5f && deltaY < 0.5f) {
@@ -166,32 +190,38 @@ void RunAimbot() {
     }
 }
 
-bool FindCS2() {
-    HWND hwnd = FindWindowA(NULL, "Counter-Strike 2");
-    if (!hwnd) return false;
-
-    DWORD pid;
-    GetWindowThreadProcessId(hwnd, &pid);
-    
-    // ⚠️ ВОТ ЗДЕСЬ МЫ УБРАЛИ АДМИНСКИЕ ПРАВА!
-    hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION, FALSE, pid);
-    if (!hProcess) return false;
-
-    clientBase = GetClientBase();
-    return clientBase != 0;
-}
-
+// ============================================================
+// ГЛАВНАЯ ФУНКЦИЯ
+// ============================================================
 int main() {
-    std::cout << "[CS2] Ищу игру..." << std::endl;
+    std::cout << "========== CS2 EXTERNAL AIMBOT ==========" << std::endl;
+    std::cout << "1. Otkroy CS2" << std::endl;
+    std::cout << "2. Otkroy Dispetcher zadach (Ctrl+Shift+Esc)" << std::endl;
+    std::cout << "3. Naydi v processah 'cs2.exe' i zapomni ego PID (chislo)" << std::endl;
+    std::cout << "4. Vvedi PID syuda: ";
+    
+    DWORD pid;
+    std::cin >> pid;
 
-    while (!FindCS2()) {
-        Sleep(1000);
-        std::cout << "[CS2] Игра не найдена, жду..." << std::endl;
+    std::cout << "[+] Podklyuchayus k processu PID=" << pid << "..." << std::endl;
+
+    hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION, FALSE, pid);
+    if (!hProcess) {
+        std::cout << "[ERROR] Ne udalos otkryt process. Zapishechno li prava?" << std::endl;
+        system("pause");
+        return 1;
     }
 
-    std::cout << "[CS2] Найдена! client.dll = 0x" << std::hex << clientBase << std::endl;
-    std::cout << "[CS2] Аимбот активируется зажатием Alt" << std::endl;
-    std::cout << "[CS2] Для выхода закрой окно или нажми Ctrl+C" << std::endl;
+    clientBase = GetClientBase(pid);
+    if (!clientBase) {
+        std::cout << "[ERROR] client.dll ne naydena!" << std::endl;
+        system("pause");
+        return 1;
+    }
+
+    std::cout << "[+] client.dll = 0x" << std::hex << clientBase << std::endl;
+    std::cout << "[+] Aimbot aktiviruetsya pri zhatii Alt" << std::endl;
+    std::cout << "=========================================" << std::endl;
 
     while (isRunning) {
         RunAimbot();
