@@ -1,16 +1,8 @@
-// ============================================================
-// CS2 Аимбот + ВХ (Экстернал, .exe)
-// Работает через ReadProcessMemory, НЕ требует инжектора
-// Зажимай Alt для активации аимбота
-// ============================================================
-
 #include <Windows.h>
 #include <cmath>
 #include <iostream>
+#include <TlHelp32.h>
 
-// ============================================================
-// СТРУКТУРЫ
-// ============================================================
 struct Vector3 {
     float x, y, z;
     Vector3() : x(0), y(0), z(0) {}
@@ -30,24 +22,18 @@ struct Vector3 {
 #define OFFSET_ENTITY_LIST 0x19BDD58
 #define OFFSET_VIEW_ANGLES 0x1A2D228
 #define OFFSET_TEAM 995
-#define OFFSET_LIFE_STATE 0x1      // ⚠️ ВРЕМЕННО! Нужно найти реальное
-#define OFFSET_ORIGIN 0x1          // ⚠️ ВРЕМЕННО! Нужно найти реальное
-#define OFFSET_VIEW_OFFSET 0x1     // ⚠️ ВРЕМЕННО! Нужно найти реальное
-#define OFFSET_BONE_MATRIX 0x1     // ⚠️ ВРЕМЕННО! Нужно найти реальное
+#define OFFSET_LIFE_STATE 0x1      // ВРЕМЕННО
+#define OFFSET_ORIGIN 0x1          // ВРЕМЕННО
+#define OFFSET_VIEW_OFFSET 0x1     // ВРЕМЕННО
+#define OFFSET_BONE_MATRIX 0x1     // ВРЕМЕННО
 
 #define MAX_PLAYERS 64
 #define PI 3.14159265358979323846f
 
-// ============================================================
-// ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
-// ============================================================
 HANDLE hProcess = NULL;
 uintptr_t clientBase = 0;
 bool isRunning = true;
 
-// ============================================================
-// ФУНКЦИИ ДЛЯ РАБОТЫ С ПАМЯТЬЮ (экстернал)
-// ============================================================
 template<typename T>
 T ReadMemory(uintptr_t address) {
     T value = {};
@@ -70,9 +56,6 @@ void WriteVector3(uintptr_t address, Vector3 value) {
     WriteProcessMemory(hProcess, (LPVOID)address, &value, sizeof(Vector3), NULL);
 }
 
-// ============================================================
-// ПОЛУЧЕНИЕ БАЗЫ client.dll
-// ============================================================
 uintptr_t GetClientBase() {
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, GetProcessId(hProcess));
     if (hSnapshot == INVALID_HANDLE_VALUE) return 0;
@@ -93,19 +76,12 @@ uintptr_t GetClientBase() {
     return 0;
 }
 
-// ============================================================
-// ПОЛУЧЕНИЕ ПОЗИЦИИ ГОЛОВЫ (упрощенно)
-// ============================================================
 Vector3 GetHeadPos(uintptr_t entity) {
-    // Пока просто возвращаем позицию + viewOffset
     Vector3 pos = ReadVector3(entity + OFFSET_ORIGIN);
     Vector3 viewOffset = ReadVector3(entity + OFFSET_VIEW_OFFSET);
     return pos + viewOffset;
 }
 
-// ============================================================
-// ВЫЧИСЛЕНИЕ УГЛОВ
-// ============================================================
 Vector3 CalcAngles(Vector3 src, Vector3 dst) {
     Vector3 delta = dst - src;
     float hyp = sqrt(delta.x * delta.x + delta.y * delta.y);
@@ -124,9 +100,6 @@ Vector3 CalcAngles(Vector3 src, Vector3 dst) {
     return angles;
 }
 
-// ============================================================
-// АИМБОТ
-// ============================================================
 void RunAimbot() {
     if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) return;
 
@@ -193,25 +166,21 @@ void RunAimbot() {
     }
 }
 
-// ============================================================
-// ПОИСК И ОТКРЫТИЕ ПРОЦЕССА CS2
-// ============================================================
 bool FindCS2() {
     HWND hwnd = FindWindowA(NULL, "Counter-Strike 2");
     if (!hwnd) return false;
 
     DWORD pid;
     GetWindowThreadProcessId(hwnd, &pid);
-    hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+    
+    // ⚠️ ВОТ ЗДЕСЬ МЫ УБРАЛИ АДМИНСКИЕ ПРАВА!
+    hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION, FALSE, pid);
     if (!hProcess) return false;
 
     clientBase = GetClientBase();
     return clientBase != 0;
 }
 
-// ============================================================
-// ГЛАВНАЯ ФУНКЦИЯ (ТОЧКА ВХОДА ДЛЯ .EXE)
-// ============================================================
 int main() {
     std::cout << "[CS2] Ищу игру..." << std::endl;
 
@@ -222,7 +191,7 @@ int main() {
 
     std::cout << "[CS2] Найдена! client.dll = 0x" << std::hex << clientBase << std::endl;
     std::cout << "[CS2] Аимбот активируется зажатием Alt" << std::endl;
-    std::cout << "[CS2] Для выхода нажми Ctrl+C" << std::endl;
+    std::cout << "[CS2] Для выхода закрой окно или нажми Ctrl+C" << std::endl;
 
     while (isRunning) {
         RunAimbot();
